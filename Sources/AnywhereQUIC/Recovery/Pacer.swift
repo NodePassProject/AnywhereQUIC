@@ -9,19 +9,27 @@ struct Pacer {
     private(set) var nextSendTime: Nanoseconds = Time.never
     private(set) var pendingBytes = 0
     private var compensation: Nanoseconds = 0
+    private var isHolding = false
 
-    func allowsSending(at now: Nanoseconds) -> Bool {
-        return self.nextSendTime == Time.never || self.nextSendTime <= now
+    var expiry: Nanoseconds {
+        return self.isHolding ? self.nextSendTime : Time.never
+    }
+
+    mutating func admitsSending(at now: Nanoseconds, sendQuantum: Int) -> Bool {
+        let isOpen = (self.nextSendTime == Time.never || self.nextSendTime <= now) && self.pendingBytes < sendQuantum
+        self.isHolding = !isOpen
+        return isOpen
     }
 
     mutating func cancelExpired(at now: Nanoseconds) {
         guard self.nextSendTime != Time.never, self.nextSendTime <= now else {
             return
         }
-        if now > self.nextSendTime {
+        if self.isHolding, now > self.nextSendTime {
             self.compensation = self.compensation.addingClamped(now - self.nextSendTime)
         }
         self.nextSendTime = Time.never
+        self.isHolding = false
     }
 
     mutating func recordSent(bytes: Int) {
@@ -54,5 +62,6 @@ struct Pacer {
         self.nextSendTime = Time.never
         self.compensation = 0
         self.pendingBytes = 0
+        self.isHolding = false
     }
 }

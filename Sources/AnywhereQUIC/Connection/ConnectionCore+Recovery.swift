@@ -491,7 +491,7 @@ extension ConnectionCore {
         }
         switch kind {
         case .pacing:
-            return self.pacer.nextSendTime
+            return self.pacer.expiry
         case .ackDelay:
             return self.ackDelayExpiry()
         case .lossDetection:

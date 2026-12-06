@@ -56,7 +56,7 @@ extension ConnectionCore {
     }
 
     private func allowsPacedSending(at now: Nanoseconds) -> Bool {
-        return self.pacer.allowsSending(at: now) && self.pacer.pendingBytes < self.congestionState.sendQuantum
+        return self.pacer.admitsSending(at: now, sendQuantum: self.congestionState.sendQuantum)
     }
 
     var isPacketNumberExhausted: Bool {
