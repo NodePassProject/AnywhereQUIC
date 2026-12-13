@@ -110,9 +110,14 @@ struct SendBuffer {
             self.isFINAcknowledged = true
         }
         if length > 0 {
-            let range = offset..<offset + UInt64(length)
-            self.acknowledged.insert(range)
-            self.lost.remove(range)
+            var range = offset..<offset + UInt64(length)
+            if range.lowerBound < self.baseOffset {
+                range = self.baseOffset..<Swift.max(range.upperBound, self.baseOffset)
+            }
+            if !range.isEmpty {
+                self.acknowledged.insert(range)
+                self.lost.remove(range)
+            }
         }
         let prefix = self.acknowledgedPrefix
         if prefix > self.baseOffset {
