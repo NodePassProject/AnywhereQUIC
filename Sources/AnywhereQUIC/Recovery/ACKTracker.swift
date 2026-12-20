@@ -18,7 +18,7 @@ struct ACKTracker {
     private(set) var isImmediateACKRequired = false
     private(set) var isTimerCancelled = false
     private var largestACKElicitingReceived: UInt64?
-    private var sentACKs: [(packetNumber: UInt64, largestAcknowledged: UInt64)] = []
+    private var sentACKs: [(packetNumber: UInt64, cutoff: UInt64)] = []
 
     var hasPendingACK: Bool { self.firstUnacknowledgedAt != Time.never }
 
@@ -58,6 +58,10 @@ struct ACKTracker {
         if self.largestReceived == nil || self.largestReceived! < packetNumber {
             self.largestReceived = packetNumber
             self.largestReceivedAt = now
+        } else {
+            for index in self.sentACKs.indices {
+                self.sentACKs[index].cutoff = min(self.sentACKs[index].cutoff, packetNumber)
+            }
         }
     }
 
@@ -99,31 +103,21 @@ struct ACKTracker {
         guard self.requiresACK(maxACKDelay: delay, now: now) else {
             return nil
         }
-        guard let largestReceived = self.largestReceived, !self.received.isEmpty else {
-            self.commitACK()
+        guard let first = self.received.ranges.last else {
             return nil
         }
-        let ranges = self.received.ranges.reversed()
         var frame = ACKFrame(
-            largestAcknowledged: largestReceived,
+            largestAcknowledged: first.upperBound - 1,
             ackDelay: 0,
-            firstRange: 0,
+            firstRange: first.upperBound - first.lowerBound - 1,
             additionalRanges: [],
             ecnCounts: nil
         )
-        var remaining = ranges[...]
-        if let first = remaining.first, first.upperBound >= largestReceived {
-            frame.firstRange = largestReceived - first.lowerBound
-            remaining = remaining.dropFirst()
-        }
-        var smallest = largestReceived - frame.firstRange
-        for range in remaining.prefix(ACKFrame.maxRanges) {
-            let largest = range.upperBound - 1
-            guard smallest >= largest + 2 else {
-                continue
-            }
+        frame.additionalRanges.reserveCapacity(self.received.count - 1)
+        var smallest = first.lowerBound
+        for range in self.received.ranges.dropLast().reversed() {
             frame.additionalRanges.append((
-                gap: smallest - largest - 2,
+                gap: smallest - range.upperBound - 1,
                 length: range.upperBound - range.lowerBound - 1
             ))
             smallest = range.lowerBound
@@ -166,7 +160,7 @@ struct ACKTracker {
             return
         }
         let entry = self.sentACKs[index]
-        self.received.remove(0..<entry.largestAcknowledged + 1)
+        self.received.remove(0..<entry.cutoff)
         self.sentACKs.removeSubrange(index...)
     }
 
